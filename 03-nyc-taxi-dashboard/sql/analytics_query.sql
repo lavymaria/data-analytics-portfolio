@@ -16,6 +16,7 @@ GROUP BY z.borough
 
 ORDER BY revenue DESC;
 
+
 -- busiest pickup hour
 SELECT
 
