@@ -1,141 +1,74 @@
+import argparse
 from pathlib import Path
 import requests
 
-# ==========================================
-# PROJECT PATHS
-# ==========================================
-
-# Location of project root:
-# 03-nyc-taxi-dashboard/
-
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-
 RAW_DATA_PATH = PROJECT_ROOT / "data" / "raw"
+LOOKUP_PATH = PROJECT_ROOT / "data" / "taxi_zone_lookup" / "taxi_zone_lookup.csv"
 
-RAW_DATA_PATH.mkdir(
-    parents=True,
-    exist_ok=True
-)
+TRIP_BASE_URL = "https://d37ci6vzurychx.cloudfront.net/trip-data"
+LOOKUP_URL = "https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv"
 
-# ==========================================
-# DOWNLOAD SETTINGS
-# ==========================================
 
-START_YEAR = 2025
-START_MONTH = 1
+def generate_months(start_ym: str, end_ym: str) -> list[str]:
+    start_year, start_month = map(int, start_ym.split("-"))
+    end_year, end_month = map(int, end_ym.split("-"))
 
-END_YEAR = 2026
-END_MONTH = 8
+    months = []
+    year, month = start_year, start_month
+    while year < end_year or (year == end_year and month <= end_month):
+        months.append(f"{year}-{month:02d}")
+        month += 1
+        if month > 12:
+            month = 1
+            year += 1
+    return months
 
-BASE_URL = (
-    "https://d37ci6vzurychx.cloudfront.net/trip-data"
-)
 
-# ==========================================
-# GENERATE MONTHS
-# ==========================================
+def download_file(url: str, destination: Path) -> None:
+    if destination.exists():
+        print(f"SKIPPING (already exists): {destination.name}")
+        return
 
-months = []
-
-year = START_YEAR
-month = START_MONTH
-
-while (
-    year < END_YEAR
-    or
-    (year == END_YEAR and month <= END_MONTH)
-):
-
-    months.append(
-        f"{year}-{month:02d}"
-    )
-
-    month += 1
-
-    if month > 12:
-        month = 1
-        year += 1
-
-# ==========================================
-# DOWNLOAD FILES
-# ==========================================
-
-for month in months:
-
-    filename = (
-        f"yellow_tripdata_{month}.parquet"
-    )
-
-    url = (
-        f"{BASE_URL}/{filename}"
-    )
-
-    local_file = (
-        RAW_DATA_PATH / filename
-    )
-
-    if local_file.exists():
-
-        print(
-            f"✓ Already downloaded: {filename}"
-        )
-        continue
-
-    print(
-        f"\nDownloading {filename}"
-    )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temp_file = destination.with_suffix(destination.suffix + ".part")
+    print(f"DOWNLOADING {destination.name}...")
 
     try:
+        with requests.get(url, stream=True, timeout=(30, 300)) as response:
+            if response.status_code != 200:
+                print(f"FAILED ({response.status_code}): {destination.name}")
+                return
 
-        response = requests.get(
-            url,
-            stream=True,
-            timeout=(30, 300)
-        )
-
-        if response.status_code == 200:
-
-            with open(local_file, "wb") as f:
-
-                for chunk in response.iter_content(
-                    chunk_size=1024 * 1024
-                ):
-
+            with open(temp_file, "wb") as f:
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
                     if chunk:
                         f.write(chunk)
 
-            file_size = round(
-                local_file.stat().st_size /
-                (1024 * 1024),
-                2
-            )
+        temp_file.replace(destination)
+        size_mb = round(destination.stat().st_size / (1024 * 1024), 2)
+        print(f"OK: {destination.name} ({size_mb} MB)")
 
-            print(
-                f"✓ Downloaded ({file_size} MB)"
-            )
+    except requests.exceptions.RequestException as exc:
+        if temp_file.exists():
+            temp_file.unlink()
+        print(f"ERROR downloading {destination.name}: {exc}")
 
-        else:
 
-            print(
-                f"✗ File not available: {filename}"
-            )
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Download NYC Yellow Taxi parquet data.")
+    parser.add_argument("--start", default="2025-01", help="Start month YYYY-MM")
+    parser.add_argument("--end", default="2026-09", help="End month YYYY-MM")
+    args = parser.parse_args()
 
-    except requests.exceptions.ReadTimeout:
+    download_file(LOOKUP_URL, LOOKUP_PATH)
 
-        print(
-            f"✗ Read timeout: {filename}"
-        )
+    for ym in generate_months(args.start, args.end):
+        filename = f"yellow_tripdata_{ym}.parquet"
+        download_file(f"{TRIP_BASE_URL}/{filename}", RAW_DATA_PATH / filename)
 
-    except requests.exceptions.ConnectTimeout:
+    print("Download process completed.")
 
-        print(
-            f"✗ Connection timeout: {filename}"
-        )
 
-    except Exception as e:
-
-        print(
-            f"✗ Error: {e}"
-        )
-
-print("\nDownload process completed.")
+if __name__ == "__main__":
+    main()

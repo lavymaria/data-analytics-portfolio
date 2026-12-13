@@ -1,77 +1,47 @@
-CREATE TABLE taxi_trips (
-    vendorid INTEGER,
-    pickup_datetime TIMESTAMP,
-    dropoff_datetime TIMESTAMP,
-    passenger_count NUMERIC,
-    trip_distance NUMERIC,
-    ratecodeid NUMERIC,
-    store_and_fwd_flag VARCHAR(1),
-    pulocationid INTEGER,
-    dolocationid INTEGER,
-    payment_type INTEGER,
-    fare_amount NUMERIC,
-    extra NUMERIC,
-    mta_tax NUMERIC,
-    tip_amount NUMERIC,
-    tolls_amount NUMERIC,
-    improvement_surcharge NUMERIC,
-    total_amount NUMERIC,
-    congestion_surcharge NUMERIC,
-    airport_fee NUMERIC,
-    source_file VARCHAR(100)
+-- ==========================================
+-- RAW & REFERENCE SCHEMA DDL
+-- ==========================================
+
+
+
+CREATE TABLE IF NOT EXISTS taxi_trips (
+    vendorid              SMALLINT,
+    pickup_datetime       TIMESTAMP NOT NULL,
+    dropoff_datetime      TIMESTAMP NOT NULL,
+    passenger_count       SMALLINT,
+    trip_distance         NUMERIC(12, 2),
+    ratecodeid            SMALLINT,
+    store_and_fwd_flag    VARCHAR(10),
+    pulocationid          INTEGER,
+    dolocationid          INTEGER,
+    payment_type          SMALLINT,
+    fare_amount           NUMERIC(12, 2),
+    extra                 NUMERIC(10, 2),
+    mta_tax               NUMERIC(10, 2),
+    tip_amount            NUMERIC(10, 2),
+    tolls_amount          NUMERIC(10, 2),
+    improvement_surcharge NUMERIC(10, 2),
+    total_amount          NUMERIC(12, 2),
+    congestion_surcharge  NUMERIC(10, 2),
+    airport_fee           NUMERIC(10, 2),
+    cbd_congestion_fee    NUMERIC(10, 2),
+    source_file           VARCHAR(100) NOT NULL
 );
 
-CREATE TABLE taxi_zones (
-    locationid INTEGER PRIMARY KEY,
-    borough VARCHAR(50),
-    zone VARCHAR(150),
+CREATE TABLE IF NOT EXISTS taxi_zones (
+    locationid   INTEGER PRIMARY KEY,
+    borough      VARCHAR(50),
+    zone         VARCHAR(150),
     service_zone VARCHAR(50)
 );
 
-CREATE TABLE etl_file_log (
-    file_name VARCHAR(100) PRIMARY KEY,
-    load_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    record_count INTEGER
+CREATE TABLE IF NOT EXISTS etl_file_log (
+    file_name    VARCHAR(100) PRIMARY KEY,
+    load_date    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    record_count BIGINT NOT NULL
 );
 
-SELECT
-    column_name,
-    data_type
-FROM information_schema.columns
-WHERE table_name = 'taxi_trips';
+--CREATE TABLE IF NOT EXISTS
+--public.etl_file_log_backup_20261213
+--AS TABLE public.etl_file_log;
 
-ALTER TABLE taxi_trips
-ADD COLUMN cbd_congestion_fee NUMERIC;
-
-ALTER TABLE taxi_trips
-    ALTER COLUMN source_file TYPE VARCHAR(100);
-
-SELECT 
-	source_file,
-	COUNT (*) AS records
-FROM taxi_trips
-GROUP BY source_file
-ORDER BY source_file;
-
-SELECT column_name, data_type
-FROM information_schema.columns
-WHERE table_name = 'taxi_trips'
-ORDER BY column_name;
-
-SELECT *
-FROM taxi_zones
-LIMIT 10;
-	
-SELECT COUNT(*)
-FROM taxi_zones;
-
-SELECT COUNT(*)
-FROM fact_trip_summary;
-
-COPY taxi_zones(locationid, borough, zone, service_zone)
-FROM 'D:\GIT\data-analytics-portfolio\03-nyc-taxi-dashboard\data\taxi_zone_lookup\taxi_zone_lookup.csv'
-DELIMITER ','
-CSV HEADER;
-
-SELECT COUNT(*)
-FROM taxi_zones;
