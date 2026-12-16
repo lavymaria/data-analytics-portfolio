@@ -1,33 +1,44 @@
 """
-modeling.py
+src/modeling.py
 
 Functions and classes for training, evaluating,
 and comparing customer churn prediction models.
+
+Training, cross-validation, tuning and persistence for churn models.
+
+Design choices
+--------------
+* Scaling lives INSIDE a sklearn Pipeline, so it is always fitted on the
+  training fold only and can never be forgotten at prediction time.
+* Models are compared with stratified K-fold CV (mean +/- std), not a
+  single train/test split.
+* Probabilities (not hard labels) drive AUC and threshold selection.
 """
 
 # =====================================================
 # Imports
 # =====================================================
 
+
 import joblib
 import pandas as pd
 
-from sklearn.model_selection import train_test_split
+from sklearn.base import clone
+from sklearn.ensemble import (
+    GradientBoostingClassifier,
+    RandomForestClassifier,
+)
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import (
+    RandomizedSearchCV,
+    StratifiedKFold,
+    cross_val_predict,
+    cross_validate,
+    train_test_split,
+)
+from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-from sklearn.linear_model import LogisticRegression
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.ensemble import GradientBoostingClassifier
-
-from sklearn.metrics import (
-    accuracy_score,
-    precision_score,
-    recall_score,
-    f1_score,
-    roc_auc_score,
-)
-
-# Optional XGBoost
 try:
     from xgboost import XGBClassifier
     XGBOOST_AVAILABLE = True
@@ -35,209 +46,182 @@ except ImportError:
     XGBOOST_AVAILABLE = False
 
 
-# =====================================================
-# Functions
-# =====================================================
+RANDOM_STATE = 42
 
-def prepare_train_test(
-    X,
-    y,
-    test_size=0.2,
-    random_state=42
-):
-    """
-    Split dataset into training and testing sets.
-    """
 
-    return train_test_split(
-        X,
-        y,
-        test_size=test_size,
-        stratify=y,
-        random_state=random_state
+def make_cv(n_splits=5, random_state=RANDOM_STATE):
+    return StratifiedKFold(
+        n_splits=n_splits, shuffle=True, random_state=random_state
     )
 
 
-def scale_features(X_train, X_test):
+def prepare_train_test(X, y, test_size=0.2, random_state=RANDOM_STATE):
+    """Stratified train/test split."""
+    return train_test_split(
+        X, y,
+        test_size=test_size,
+        stratify=y,
+        random_state=random_state,
+    )
+
+
+# ----------------------------------------------------------------------
+# Model definitions
+# ----------------------------------------------------------------------
+def build_models(random_state=RANDOM_STATE, class_weight=None):
     """
-    Scale numerical features.
+    Return {name: unfitted estimator}.
+
+    class_weight="balanced" gives LR / RF a recall boost at training
+    time. Threshold tuning (see evaluation.py) works for every model
+    and is the more general lever.
     """
+    models = {
+        "Logistic Regression": Pipeline([
+            ("scaler", StandardScaler()),
+            ("model", LogisticRegression(
+                max_iter=2000,
+                class_weight=class_weight,
+                random_state=random_state,
+            )),
+        ]),
+        "Random Forest": RandomForestClassifier(
+            n_estimators=300,
+            max_depth=8,
+            min_samples_leaf=5,
+            class_weight=class_weight,
+            random_state=random_state,
+            n_jobs=-1,
+        ),
+        "Gradient Boosting": GradientBoostingClassifier(
+            random_state=random_state
+        ),
+    }
 
-    scaler = StandardScaler()
+    if XGBOOST_AVAILABLE:
+        models["XGBoost"] = XGBClassifier(
+            n_estimators=300,
+            learning_rate=0.05,
+            max_depth=3,
+            subsample=0.8,
+            colsample_bytree=0.8,
+            eval_metric="logloss",
+            random_state=random_state,
+            n_jobs=-1,
+        )
 
-    X_train_scaled = scaler.fit_transform(X_train)
-    X_test_scaled = scaler.transform(X_test)
-
-    return X_train_scaled, X_test_scaled, scaler
+    return models
 
 
-def evaluate_predictions(y_true, y_pred):
-    """
-    Calculate common classification metrics.
-    """
-
+def param_distributions():
+    """Small, sensible search spaces for RandomizedSearchCV."""
     return {
-        "Accuracy": accuracy_score(y_true, y_pred),
-        "Precision": precision_score(y_true, y_pred),
-        "Recall": recall_score(y_true, y_pred),
-        "F1 Score": f1_score(y_true, y_pred)
+        "Logistic Regression": {
+            "model__C": [0.01, 0.03, 0.1, 0.3, 1, 3, 10],
+        },
+        "Random Forest": {
+            "max_depth": [4, 6, 8, 10, None],
+            "min_samples_leaf": [1, 3, 5, 10, 20],
+            "max_features": ["sqrt", 0.3, 0.5],
+        },
+        "Gradient Boosting": {
+            "n_estimators": [100, 200, 300],
+            "learning_rate": [0.02, 0.05, 0.1],
+            "max_depth": [2, 3, 4],
+            "subsample": [0.7, 0.85, 1.0],
+        },
+        "XGBoost": {
+            "n_estimators": [200, 300, 500],
+            "learning_rate": [0.02, 0.05, 0.1],
+            "max_depth": [2, 3, 4],
+            "subsample": [0.7, 0.85, 1.0],
+            "colsample_bytree": [0.6, 0.8, 1.0],
+        },
     }
 
 
-def save_model(model, filepath):
-    """
-    Save trained model.
-    """
+# ----------------------------------------------------------------------
+# Cross-validation, tuning, out-of-fold probabilities
+# ----------------------------------------------------------------------
+def cross_validate_models(models, X, y, cv=None):
+    """Mean +/- std of AUC / recall / precision / F1 at threshold 0.5."""
+    cv = cv or make_cv()
+    scoring = ["roc_auc", "recall", "precision", "f1"]
 
-    joblib.dump(model, filepath)
+    rows = {}
+    for name, model in models.items():
+        res = cross_validate(
+            clone(model), X, y, cv=cv, scoring=scoring, n_jobs=1
+        )
+        row = {}
+        for metric in scoring:
+            vals = res[f"test_{metric}"]
+            row[f"{metric}_mean"] = vals.mean()
+            row[f"{metric}_std"] = vals.std()
+        rows[name] = row
+
+    return pd.DataFrame(rows).T.sort_values(
+        "roc_auc_mean", ascending=False
+    )
+
+
+def tune_model(model, name, X, y, cv=None, n_iter=15,
+               random_state=RANDOM_STATE):
+    """Randomised search optimising ROC-AUC. Returns best estimator."""
+    space = param_distributions()[name]
+    cv = cv or make_cv()
+
+    search = RandomizedSearchCV(
+        clone(model),
+        param_distributions=space,
+        n_iter=min(n_iter, _grid_size(space)),
+        scoring="roc_auc",
+        cv=cv,
+        random_state=random_state,
+        n_jobs=1,
+        refit=True,
+    )
+    search.fit(X, y)
+    return search.best_estimator_, search.best_params_, search.best_score_
+
+
+def _grid_size(space):
+    size = 1
+    for values in space.values():
+        size *= len(values)
+    return size
+
+
+def out_of_fold_proba(model, X, y, cv=None):
+    """
+    Out-of-fold churn probabilities for every TRAINING row.
+    Use these (not test data) to choose the decision threshold.
+    """
+    cv = cv or make_cv()
+    return cross_val_predict(
+        clone(model), X, y, cv=cv, method="predict_proba"
+    )[:, 1]
+
+
+# ----------------------------------------------------------------------
+# Persistence
+# ----------------------------------------------------------------------
+def save_model(model, filepath, threshold=None, feature_names=None):
+    """
+    Save the fitted model with its decision threshold and the feature
+    order it expects, so the file is self-describing.
+    """
+    joblib.dump(
+        {
+            "model": model,
+            "threshold": threshold,
+            "feature_names": list(feature_names)
+            if feature_names is not None else None,
+        },
+        filepath,
+    )
 
 
 def load_model(filepath):
-    """
-    Load trained model.
-    """
-
+    """Returns the dict written by save_model()."""
     return joblib.load(filepath)
-
-
-# =====================================================
-# Base Model Trainer Class
-# =====================================================
-
-class ModelTrainer:
-    """
-    Parent class for machine learning models.
-    """
-
-    def __init__(self):
-        self.model = None
-
-    def train(self, X_train, y_train):
-        self.model.fit(X_train, y_train)
-
-    def predict(self, X_test):
-        return self.model.predict(X_test)
-
-    def evaluate(self, X_test, y_test):
-
-        predictions = self.predict(X_test)
-
-        metrics = evaluate_predictions(
-            y_test,
-            predictions
-        )
-
-        return metrics
-
-
-# =====================================================
-# Logistic Regression
-# =====================================================
-
-class LogisticRegressionTrainer(ModelTrainer):
-
-    def __init__(
-        self,
-        max_iter=1000,
-        random_state=42
-    ):
-
-        super().__init__()
-
-        self.model = LogisticRegression(
-            max_iter=max_iter,
-            random_state=random_state
-        )
-
-
-# =====================================================
-# Random Forest
-# =====================================================
-
-class RandomForestTrainer(ModelTrainer):
-
-    def __init__(
-        self,
-        n_estimators=200,
-        max_depth=10,
-        random_state=42
-    ):
-
-        super().__init__()
-
-        self.model = RandomForestClassifier(
-            n_estimators=n_estimators,
-            max_depth=max_depth,
-            random_state=random_state
-        )
-
-
-# =====================================================
-# Gradient Boosting
-# =====================================================
-
-class GradientBoostingTrainer(ModelTrainer):
-
-    def __init__(
-        self,
-        random_state=42
-    ):
-
-        super().__init__()
-
-        self.model = GradientBoostingClassifier(
-            random_state=random_state
-        )
-
-
-# =====================================================
-# XGBoost
-# =====================================================
-
-class XGBoostTrainer(ModelTrainer):
-
-    def __init__(
-        self,
-        random_state=42
-    ):
-
-        if not XGBOOST_AVAILABLE:
-            raise ImportError(
-                "XGBoost is not installed."
-            )
-
-        super().__init__()
-
-        self.model = XGBClassifier(
-            objective="binary:logistic",
-            eval_metric="logloss",
-            random_state=random_state
-        )
-
-
-# =====================================================
-# Model Comparison Class
-# =====================================================
-
-class ModelComparer:
-    """
-    Compare multiple models.
-    """
-
-    def __init__(self):
-        self.results = []
-
-    def add_result(self, model_name, metrics):
-
-        row = {
-            "Model": model_name,
-            "Accuracy": metrics["Accuracy"],
-            "Precision": metrics["Precision"],
-            "Recall": metrics["Recall"],
-            "F1 Score": metrics["F1 Score"]
-        }
-
-        self.results.append(row)
-
-    def get_results(self):
-        return pd.DataFrame(self.results)

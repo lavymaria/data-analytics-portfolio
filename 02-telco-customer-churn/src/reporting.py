@@ -1,162 +1,83 @@
-"""
-Reporting Module
-----------------
-Business insights and executive reporting.
-"""
 
+
+# src/reporting.py
+"""Business insights and executive reporting."""
+
+import numpy as np
 import pandas as pd
 
 
 class BusinessReportGenerator:
 
     @staticmethod
-    def create_model_summary(
-        comparison_df
-    ):
+    def create_model_summary(comparison_df, sort_by="ROC-AUC"):
+        """Best model row by the chosen metric."""
+        return comparison_df.sort_values(sort_by, ascending=False).iloc[0]
+
+    @staticmethod
+    def create_logistic_feature_importance(model, feature_names):
         """
-        Return best model.
+        Signed coefficients and odds ratios for a Pipeline(scaler, LR)
+        or a bare LogisticRegression.
+
+        Because features are standardised, each coefficient is the change
+        in log-odds for a ONE-STANDARD-DEVIATION increase in the feature
+        (for a 0/1 dummy that is a small slice of the 0->1 jump). Read
+        odds ratios as "odds multiplied by X per 1 SD", not "X times more
+        likely".
         """
+        lr = model.named_steps["model"] if hasattr(model, "named_steps") \
+            else model
 
-        best_model = (
-            comparison_df
-            .sort_values(
-                by=["Recall", "F1 Score"],
-                ascending=False
-            )
-            .iloc[0]
-        )
-
-        return best_model
-  
-
-    @staticmethod
-    def create_logistic_feature_importance(
-        model,
-        feature_names
-    ):
-        feature_importance = pd.DataFrame({
-            "Feature": feature_names,
-            "Coefficient": model.coef_[0]
+        out = pd.DataFrame({
+            "Feature": list(feature_names),
+            "Coefficient": lr.coef_[0],
         })
-
-        feature_importance["Abs_Coefficient"] = (
-            feature_importance["Coefficient"].abs()
-        )
-
-        return feature_importance.sort_values(
-            by="Abs_Coefficient",
-            ascending=False
-        )
+        out["Odds_Ratio_per_SD"] = np.exp(out["Coefficient"])
+        out["Abs_Coefficient"] = out["Coefficient"].abs()
+        return out.sort_values("Abs_Coefficient", ascending=False)
 
     @staticmethod
-    def generate_executive_summary():
-
-        summary = pd.DataFrame({
-            "Area": [
-                "Customer Retention",
-                "Contract Strategy",
-                "Customer Success",
-                "Marketing"
-            ],
-            "Recommendation": [
-                "Target high-risk customers",
-                "Promote long-term contracts",
-                "Early intervention",
-                "Personalized offers"
-            ]
-        })
-
-        return summary
-
-    @staticmethod
-    def generate_business_recommendations():
-
-        recommendations = pd.DataFrame({
-            "Recommendation":[
-                "Promote annual contracts",
-                "Launch onboarding program",
-                "Target high-risk accounts",
-                "Review pricing strategy"
-            ],
-            "Expected Impact":[
-                "Lower churn",
-                "Improve retention",
-                "Increase customer value",
-                "Reduce churn drivers"
-            ]
-        })
-
-        return recommendations
-
-    @staticmethod
-    def calculate_business_impact(
-        customers_at_risk,
-        retention_rate,
-        average_customer_value
-    ):
-
-        retained_customers = (
-            customers_at_risk
-            * retention_rate
-        )
-
-        estimated_savings = (
-            retained_customers
-            * average_customer_value
-        )
-
-        return {
-            "Customers At Risk":
-            customers_at_risk,
-
-            "Retention Rate":
-            retention_rate,
-
-            "Retained Customers":
-            retained_customers,
-
-            "Estimated Savings":
-            estimated_savings
-        }
-
-    @staticmethod
-    def create_risk_profile(
-        df,
-        group_column,
-        target_column="churn"
-    ):
-
-        risk_profile = (
-            df.groupby(group_column)
-            [target_column]
-            .mean()
-            .sort_values(
-                ascending=False
-            )
+    def create_risk_profile(df, group_column, target_column="churn"):
+        return (
+            df.groupby(group_column, observed=True)[target_column]
+            .agg(churn_rate="mean", customers="size")
+            .sort_values("churn_rate", ascending=False)
             .reset_index()
         )
 
-        return risk_profile
+    @staticmethod
+    def calculate_business_impact(
+        y_true, y_proba, threshold,
+        offer_cost, customer_value, success_rate,
+    ):
+        """
+        Impact computed from REAL model output on held-out data.
+        offer_cost / customer_value / success_rate are assumptions you
+        must replace with company figures.
+        """
+        y_true = np.asarray(y_true).astype(int)
+        flagged = np.asarray(y_proba) >= threshold
+        tp = int((flagged & (y_true == 1)).sum())
+        n_flagged = int(flagged.sum())
+
+        revenue_saved = tp * success_rate * customer_value
+        campaign_cost = n_flagged * offer_cost
+
+        return {
+            "Threshold": threshold,
+            "Customers flagged": n_flagged,
+            "Churners reached": tp,
+            "Churners missed": int(y_true.sum()) - tp,
+            "Expected customers saved": round(tp * success_rate, 1),
+            "Expected revenue saved": round(revenue_saved, 2),
+            "Campaign cost": round(campaign_cost, 2),
+            "Expected net benefit": round(revenue_saved - campaign_cost, 2),
+        }
 
     @staticmethod
-    def export_report(
-        executive_summary,
-        recommendations,
-        file_path
-    ):
-
-        with pd.ExcelWriter(
-            file_path
-        ) as writer:
-
-            executive_summary.to_excel(
-                writer,
-                sheet_name="Executive Summary",
-                index=False
-            )
-
-            recommendations.to_excel(
-                writer,
-                sheet_name="Recommendations",
-                index=False
-            )
+    def export_report(sheets: dict, file_path):
+        with pd.ExcelWriter(file_path) as writer:
+            for name, frame in sheets.items():
+                frame.to_excel(writer, sheet_name=str(name)[:31],
+                               index=False)
