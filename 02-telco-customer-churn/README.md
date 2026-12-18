@@ -1,4 +1,4 @@
-## Telco Customer Churn Prediction
+# Telco Customer Churn Prediction
 
 Predict which telecom customers are likely to leave, explain why, and turn the model into a retention campaign with an estimated business impact.
 
@@ -8,12 +8,12 @@ Predict which telecom customers are likely to leave, explain why, and turn the m
 ## Results
 
 - **Models:** logistic regression, random forest, gradient boosting and XGBoost all reach a cross-validated ROC-AUC of about 0.84 to 0.85, so they are statistically tied. Logistic regression is the final model because it is the simplest and its coefficients can be explained to the business.
-- **Threshold matters more than model choice.** At the default 0.5 threshold the model finds only about half of the churners. Choosing the threshold from expected campaign profit lifts recall to about 80 % at similar precision to the other models.
+- **Threshold matters more than model choice.** At the default 0.5 threshold the model finds only about half of the churners. Choosing the threshold from expected campaign profit lifts recall to about 85 %, at the cost of more false alarms.
 
 | Decision threshold | Recall | Precision |
 |---|---|---|
-| 0.50 (default) | about 0.52 | about 0.68 |
-| about 0.22 (profit-based) | about 0.82 to 0.85 | about 0.48 |
+| 0.50 (default) | about 0.55 | about 0.64 |
+| about 0.21 (profit-based) | about 0.85 | about 0.48 |
 
 - **Business impact:** computed on held-out customers. The cost inputs (offer cost, customer value, save rate) are **illustrative assumptions**; a sensitivity grid shows how the result changes with them.
 
@@ -41,7 +41,10 @@ Redundant features (`totalcharges`, duplicate dummies) are removed before modell
 ## Project Structure
 
 ```text
-├── data/processed/        # cleaned and model-ready data
+├── data/
+│   ├── raw_data/          # original dataset (not committed)
+│   ├── clean_data/        # output of notebook 02
+│   └── processed/         # model-ready table from notebook 04
 ├── notebooks/             # 01 understanding ... 07 business recommendations
 ├── scripts/run_modeling.py  # end-to-end modelling run
 ├── src/                   # data_cleaning, eda, feature_engineering, modeling,
@@ -57,7 +60,7 @@ Redundant features (`totalcharges`, duplicate dummies) are removed before modell
 pip install -r requirements.txt
 ```
 
-1. Download the dataset and place it where notebook 01 expects it.
+1. Download the dataset and save it as `data/raw_data/Telco-Customer-Churn.csv`.
 2. Run notebooks `01` to `04` in order. Notebook 04 writes `data/processed/telco_customer_churn_model_data.csv`.
 3. Either run `python scripts/run_modeling.py` (add `--tune` for hyper-parameter search), or run notebooks `05` to `07` in order. Notebook 07 needs the outputs of notebook 06.
 

@@ -109,10 +109,19 @@ def main(tune: bool):
                              header=["value"])
 
     # 6) Interpretation (logistic regression) -------------------------------
-    lr = fitted["Logistic Regression"]
-    coefs = Report.create_logistic_feature_importance(lr, X.columns)
+    # Two columns cannot be read separately from the others:
+    #  * num_additional_services = exact sum of the six add-on "Yes" columns
+    #  * monthlycharges is almost fully determined by the services held
+    # They do not hurt prediction, but they make coefficients unstable, so
+    # the interpretation model leaves them out (same as notebook 07).
+    interp_cols = [c for c in X.columns
+                   if c not in ("num_additional_services", "monthlycharges")]
+    lr_interp = build_models()["Logistic Regression"].fit(
+        X_train[interp_cols].astype(float), y_train
+    )
+    coefs = Report.create_logistic_feature_importance(lr_interp, interp_cols)
     coefs.to_csv(ROOT / "reports" / "lr_coefficients.csv", index=False)
-    print("\nTop 10 LR coefficients:")
+    print("\nTop 10 LR coefficients (interpretation model):")
     print(coefs.head(10)[["Feature", "Coefficient",
                           "Odds_Ratio_per_SD"]].round(3).to_string(index=False))
 
