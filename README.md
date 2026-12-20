@@ -13,10 +13,10 @@ I'm **Lavender Wakasa**, a data analyst based in Nairobi, Kenya, with a mathemat
 
 | Project | Question or goal | Tools | Headline result | Status |
 |---|---|---|---|---|
-| [NYC Taxi Analytics](./nyc-taxi-dashboard) | What drives demand and revenue across NYC yellow-taxi trips? | Python, PostgreSQL, SQL, Power BI | 74.8M trips (about $2.11bn) analysed; revenue per trip up about 7% year on year while trips fell 2% | Complete, with known issues documented |
-| [Telco Customer Churn](./telco-customer-churn) | Which customers will leave, and what should the business do about it? | Python, scikit-learn, XGBoost | Four models tied at ROC-AUC of about 0.84–0.85; a profit-based threshold lifts recall from about 55% to about 85% | Complete |
-| [Internet, Education & GDP Growth in Africa](./01-world-bank-analysis) | Do internet usage and secondary enrollment explain GDP growth across African countries? | Python, pandas, statsmodels | R² = 0.015: almost no explanatory power, an informative null result | Complete, improvements planned |
-| [Electricity Demand Forecasting](./electricity-demand-forecasting) | Can we forecast hourly electricity demand 24 hours ahead, and which model does it best? | Python, PostgreSQL, Tableau | Results to follow | In progress |
+| [NYC Taxi Analytics] | What drives demand and revenue across NYC yellow-taxi trips? | Python, PostgreSQL, SQL, Power BI | 74.8M trips (about $2.11bn) analysed; revenue per trip up about 7% year on year while trips fell 2% | Complete, with known issues documented |
+| [Telco Customer Churn] | Which customers will leave, and what should the business do about it? | Python, scikit-learn, XGBoost | Four models tied at ROC-AUC of about 0.84–0.85; a profit-based threshold lifts recall from about 55% to about 85% | Complete |
+| [Internet, Education & GDP Growth in Africa] | Do internet usage and secondary enrollment explain GDP growth across African countries? | Python, pandas, statsmodels | R² = 0.015: almost no explanatory power, an informative null result | Complete, improvements planned |
+| [Electricity Demand Forecasting]| Can we forecast hourly electricity demand 24 hours ahead, and which model does it best? | Python, PostgreSQL, Tableau | Results to follow | In progress |
 
 ## 1. NYC Taxi Analytics
 
