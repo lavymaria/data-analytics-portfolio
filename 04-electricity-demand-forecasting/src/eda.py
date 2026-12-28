@@ -93,14 +93,3 @@ fig.tight_layout()
 fig.savefig(REPORTS / "eda.png", dpi=150)
 plt.close(fig)
 print("\nSaved plots and summary to", REPORTS)
-
-
-def load(kind):
-    df = pd.read_parquet(f"data/processed/ERCO_{kind}_audited.parquet")
-    return df.set_index("timestamp_utc")["value_numeric"]
-
-both = pd.DataFrame({"actual": load("D"), "forecast": load("DF")})
-for day in ["2026-07-22", "2025-06-09"]:
-    t = pd.Timestamp(day, tz="UTC")
-    both.loc[t - pd.Timedelta("1D"): t + pd.Timedelta("2D")].plot(title=day)
-plt.show()
