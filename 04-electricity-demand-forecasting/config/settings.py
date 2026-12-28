@@ -23,6 +23,13 @@ LOCAL_TIMEZONE = "America/Chicago"
 
 START_DATE = "2024-01-01T00:00:00Z"
 
+# Last local operating day in the study. Frozen so the splits never move.
+END_DATE_LOCAL = "2026-11-30"
+
+# Assumed delay before an hour's demand is visible to the forecaster.
+# Not yet verified against EIA publication times.
+PUBLICATION_LAG_HOURS = 2
+
 FORECAST_ORIGIN_LOCAL_HOUR = 0
 
 FORECAST_HORIZON = 24
