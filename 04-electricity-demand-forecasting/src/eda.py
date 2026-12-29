@@ -16,8 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from config import settings
 
-# Last local day of the study window (latest complete month). Move to settings.py.
-END_DATE_LOCAL = pd.Timestamp("2026-11-30")
+
 
 REPORTS = ROOT / "reports"
 REPORTS.mkdir(exist_ok=True)
@@ -35,19 +34,36 @@ local_start = (s.index - pd.Timedelta(hours=1)).tz_convert(settings.LOCAL_TIMEZO
 local_day = local_start.tz_localize(None).normalize()
 
 # ---- Training period only ---------------------------------------------
-holdout_days = settings.VALIDATION_DAYS + settings.TEST_DAYS
-first_validation_day = END_DATE_LOCAL - pd.Timedelta(days=holdout_days - 1)
-first_day = pd.Timestamp(settings.START_DATE[:10])
-keep = (local_day >= first_day) & (local_day < first_validation_day)
 
-train = pd.DataFrame({"demand": s[keep]})
-local = local_start[keep]
+from src.evaluation import make_splits, training_data
+
+splits = make_splits()
+
+# Use exactly the same training observations as evaluation.py
+training_series = training_data(s, splits)
+
+train = pd.DataFrame({
+    "demand": training_series
+})
+
+# EIA timestamps are hour-ending.
+# Shift back one hour for calendar feature extraction.
+local = (
+    train.index - pd.Timedelta(hours=1)
+).tz_convert(settings.LOCAL_TIMEZONE)
+
 train["hour"] = local.hour
-train["weekday"] = local.dayofweek      # 0 = Monday
+train["weekday"] = local.dayofweek
 train["month"] = local.month
 train["weekend"] = local.dayofweek >= 5
 
-print("Training days:", local_day[keep].min().date(), "to", local_day[keep].max().date())
+print(
+    "Training period:",
+    train.index.min(),
+    "to",
+    train.index.max()
+)
+
 print("Training hours:", len(train))
 
 # ---- Tables -----------------------------------------------------------
@@ -56,7 +72,7 @@ summary.to_csv(REPORTS / "demand_summary.csv")
 print(summary.round(0))
 
 # Unusual values to inspect (not to delete)
-change = s.asfreq("h").diff()[s[keep].index]
+change = train["demand"].asfreq("h").diff()
 print("\nLargest hourly changes (MWh):")
 print(change.loc[change.abs().nlargest(10).index])
 print("\nHighest hours:")
