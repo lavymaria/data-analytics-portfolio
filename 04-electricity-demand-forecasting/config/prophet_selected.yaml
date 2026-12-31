@@ -1,0 +1,36 @@
+model:
+  name: prophet_C_daily_90d
+  status: selected
+  selection_metric: validation_MAE
+
+training:
+  trailing_days: 90
+  refit_every_origins: 1
+
+prophet:
+  daily_seasonality: true
+  weekly_seasonality: true
+  yearly_seasonality: false
+  changepoint_prior_scale: 0.05
+  country_holidays: US
+
+forecasting:
+  horizon_hours: 24
+  timestamp_convention: UTC_naive
+  publication_lag_source: config.settings.PUBLICATION_LAG_HOURS
+
+validation:
+  n_origins: 56
+  MAE: 2397.420137307011
+  RMSE: 3209.803545267167
+  WAPE: 0.034057209830520914
+  MASE: 0.9728856986009067
+  bias: 564.7901932570447
+
+selection:
+  reason: >
+    Selected from three targeted Prophet refinement
+    candidates using validation MAE.
+    The model combines a 90-day trailing window
+    with daily refitting.
+  test_evaluated: false
